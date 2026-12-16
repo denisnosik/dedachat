@@ -206,7 +206,11 @@ func (m chatModel) send() (screen, tea.Cmd) {
 		return m, nil
 	}
 
-	text := m.input.Value()
+	// The server closes the connection on a message with control or bidi
+	// characters, and pasted right-to-left text often carries invisible
+	// direction marks, so the text is cleaned with the same rule used for
+	// drawing before it is measured, sent and echoed.
+	text := cleanText(m.input.Value())
 	if strings.TrimSpace(text) == "" {
 		return m, nil
 	}

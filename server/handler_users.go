@@ -39,6 +39,11 @@ func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if err := validateNickname(params.Nickname); err != nil {
+		respondWithError(w, http.StatusBadRequest, "Invalid nickname: "+err.Error(), nil)
+		return
+	}
+
 	hashPwd, err := auth.HashPassword(params.Password)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Cannot hash the password", nil)
