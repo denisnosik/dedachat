@@ -289,6 +289,19 @@ func (c *Client) readFromClient(cfg *apiConfig) {
 			break
 		}
 
+		// A message that is not single-line UTF-8 text closes the connection
+		// with 1007 (invalid frame payload data) rather than being dropped,
+		// for the same reason as the rate limit above: the TUI has already
+		// shown the message locally, so a silent drop would leave the sender
+		// believing it was delivered. The close reason tells the sender's
+		// client what went wrong. The content itself is not logged, since it
+		// is exactly the kind of text that must not reach a terminal.
+		if !validMessageContent(msg) {
+			log.Printf("invalid message content from user %s, closing socket", c.userID)
+			closeConn(c.conn, websocket.CloseInvalidFramePayloadData, "message must be single-line text")
+			break
+		}
+
 		dbMsg, err := cfg.db.CreateMessage(context.Background(), database.CreateMessageParams{
 			ChatID:   c.chatID,
 			SenderID: c.userID,

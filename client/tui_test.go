@@ -91,6 +91,39 @@ func TestChatSendsUnicodeAndSpaces(t *testing.T) {
 	}
 }
 
+func TestChatStripsBidiControlsBeforeSending(t *testing.T) {
+	session := testSession(t)
+	var s screen = newChatModel(testConfig(), session, "bob", 80, 24)
+
+	// Pasted right-to-left text with a right-to-left mark and override.
+	s, _ = s.Update(tea.PasteMsg{Content: "שלום\u200f abc\u202e"})
+	s = press(s, tea.KeyEnter)
+
+	select {
+	case got := <-session.outbox:
+		if got != "שלום abc" {
+			t.Fatalf("sent %q", got)
+		}
+	default:
+		t.Fatal("nothing was queued for sending")
+	}
+
+	chat := s.(chatModel)
+	if len(chat.messages) != 1 || chat.messages[0].Content != "שלום abc" {
+		t.Fatalf("local echo is %+v, want the cleaned text", chat.messages)
+	}
+
+	// A message made only of invisible controls is not sent at all.
+	s, _ = s.Update(tea.PasteMsg{Content: "\u200e\u200f\u061c\u2066"})
+	press(s, tea.KeyEnter)
+
+	select {
+	case got := <-session.outbox:
+		t.Fatalf("sent %q for a message with no visible text", got)
+	default:
+	}
+}
+
 func TestChatRejectsMessagesOverServerLimit(t *testing.T) {
 	session := testSession(t)
 	var s screen = newChatModel(testConfig(), session, "bob", 80, 24)

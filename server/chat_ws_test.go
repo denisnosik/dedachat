@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/gorilla/websocket"
@@ -108,5 +109,116 @@ func TestChatWS(t *testing.T) {
 		user := createAndLoginUser(t)
 
 		dialChatWSExpectError(t, "", user.token, http.StatusBadRequest)
+	})
+}
+
+// sendExpectInvalidPayloadClose sends text and asserts that the server hangs
+// up with 1007 (invalid frame payload data). Chat history sent on connect may
+// arrive before the close frame and is skipped.
+func sendExpectInvalidPayloadClose(t *testing.T, conn *websocket.Conn, text string) {
+	t.Helper()
+
+	require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(text)))
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+
+	var err error
+	for err == nil {
+		_, _, err = conn.ReadMessage()
+	}
+	var closeErr *websocket.CloseError
+	require.ErrorAs(t, err, &closeErr)
+	require.Equal(t, websocket.CloseInvalidFramePayloadData, closeErr.Code)
+}
+
+// readChatMessage reads one chat message, failing the test if none arrives
+// in time.
+func readChatMessage(t *testing.T, conn *websocket.Conn) wsMessage {
+	t.Helper()
+
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+	_, data, err := conn.ReadMessage()
+	require.NoError(t, err)
+
+	var msg wsMessage
+	require.NoError(t, json.Unmarshal(data, &msg))
+	return msg
+}
+
+func TestChatWSMessageValidation(t *testing.T) {
+	withLeakCheck(t)
+
+	t.Run("invalid message closes the connection", func(t *testing.T) {
+		user := createAndLoginUser(t)
+		friend := createAndLoginUser(t)
+		makeFriends(t, user, friend)
+		chatID := createChat(t, friend.nickname, user.token)
+
+		cases := map[string]string{
+			"invalid UTF-8":           "bad \xff byte",
+			"truncated UTF-8":         "bad \xd0",
+			"CSI sequence":            "\x1b[2Jbad",
+			"OSC title sequence":      "\x1b]0;bad\x07",
+			"OSC clipboard sequence":  "\x1b]52;c;YmFk\x1b\\",
+			"C1 CSI":                  "bad \u009b2J",
+			"newline":                 "first\nsecond",
+			"carriage return":         "first\rsecond",
+			"tab":                     "bad\ttab",
+			"NUL":                     "bad\x00nul",
+			"DEL":                     "bad\x7fdel",
+			"line separator":          "first\u2028second",
+			"paragraph separator":     "first\u2029second",
+			"right-to-left override":  "bad \u202ereversed",
+			"left-to-right embedding": "bad \u202aembedded",
+			"first strong isolate":    "bad \u2068isolated\u2069",
+			"right-to-left mark":      "bad \u200fmark",
+		}
+
+		for name, text := range cases {
+			t.Run(name, func(t *testing.T) {
+				conn, res, err := dialChatWS(t, chatID.String(), user.token)
+				require.NoError(t, err)
+				defer conn.Close()
+				defer res.Body.Close()
+
+				sendExpectInvalidPayloadClose(t, conn, text)
+			})
+		}
+	})
+
+	t.Run("invalid message is not stored", func(t *testing.T) {
+		user := createAndLoginUser(t)
+		friend := createAndLoginUser(t)
+		makeFriends(t, user, friend)
+		chatID := createChat(t, friend.nickname, user.token)
+
+		// The zero-width joiner in the emoji sequence is a format character
+		// that must stay allowed.
+		valid := []string{"before", "привет 👨\u200d👩\u200d👧 مرحبا"}
+		invalid := []string{"\x1b]0;bad\x07", "bad \u202ereversed"}
+
+		// The server handles one connection's frames in order, so once the
+		// 1007 close arrives the valid message sent before it is stored.
+		for i := range valid {
+			conn, res, err := dialChatWS(t, chatID.String(), user.token)
+			require.NoError(t, err)
+			defer conn.Close()
+			defer res.Body.Close()
+
+			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(valid[i])))
+			sendExpectInvalidPayloadClose(t, conn, invalid[i])
+		}
+
+		// History arrives oldest first. A stored invalid message would sit
+		// between the two valid ones.
+		conn, res, err := dialChatWS(t, chatID.String(), friend.token)
+		require.NoError(t, err)
+		defer conn.Close()
+		defer res.Body.Close()
+
+		for _, want := range valid {
+			msg := readChatMessage(t, conn)
+			require.Equal(t, want, msg.Content)
+			require.Equal(t, user.nickname, msg.Nickname)
+		}
 	})
 }
