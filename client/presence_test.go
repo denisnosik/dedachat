@@ -20,7 +20,10 @@ func testToken(t *testing.T) string {
 	baseURL = testServer
 	c := Client{httpClient: http.Client{Timeout: 5 * time.Second}}
 
-	nickname := fmt.Sprintf("test_presence_%d", uuid.New())
+	// "test_" and 12 random bytes in hex: 29 runes, within the server's
+	// nickname limit.
+	id := uuid.New()
+	nickname := fmt.Sprintf("test_%x", id[:12])
 	_, err := c.register(nickname, "000000")
 	require.NoError(t, err)
 
