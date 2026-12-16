@@ -18,7 +18,7 @@ I built DEDA Chat to better understand how real-time messaging works under the h
 - Type-safe database queries via [sqlc](https://sqlc.dev) with migrations managed by [Goose](https://github.com/pressly/goose)
 - [JWT](https://github.com/golang-jwt/jwt) — based authentication
 - [argon2id](https://github.com/alexedwards/argon2id) — password hashing
-- Terminal client — a fully interactive TUI built with [Bubble Tea](https://github.com/charmbracelet/bubbletea) and [Lipgloss](https://github.com/charmbracelet/lipgloss)
+- Terminal client — a fully interactive TUI built with [Bubble Tea](https://github.com/charmbracelet/bubbletea), [Bubbles](https://github.com/charmbracelet/bubbles) and [Lip Gloss](https://github.com/charmbracelet/lipgloss)
 - PostgreSQL — for data storage
 - Containerized — runs out of the box with Docker and Docker Compose
 - Friend system — users can send, accept, and remove friends
